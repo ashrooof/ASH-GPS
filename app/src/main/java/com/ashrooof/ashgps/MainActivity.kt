@@ -22,6 +22,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 
@@ -30,6 +31,20 @@ class MainActivity : ComponentActivity() {
     private var pageReady = false
     private var pendingStart: Pair<Double, Double>? = null
     private var waitingForMockSelection = false
+
+    private val locationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        if (hasLocationPermission()) {
+            val coords = pendingStart
+            pendingStart = null
+            if (coords != null) continueStart(coords.first, coords.second)
+            else notifyStatus("COORDINATES REQUIRED", "Enter latitude and longitude before starting")
+        } else {
+            pendingStart = null
+            notifyStatus("PERMISSION REQUIRED", "Allow location permission to start ASH GPS")
+        }
+    }
 
     private val statusReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -171,20 +186,6 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode != REQUEST_LOCATION) return
-        val granted = hasLocationPermission()
-        if (granted) {
-            val coords = pendingStart
-            pendingStart = null
-            if (coords != null) continueStart(coords.first, coords.second) else notifyStatus("COORDINATES REQUIRED", "Enter latitude and longitude before starting")
-        } else {
-            pendingStart = null
-            notifyStatus("PERMISSION REQUIRED", "Allow location permission to start ASH GPS")
-        }
-    }
-
     private inner class AshGpsBridge {
         @JavascriptInterface fun toggleLocation(enable: Boolean, coordinateText: String) {
             runOnUiThread {
@@ -258,7 +259,7 @@ class MainActivity : ComponentActivity() {
             if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 permissions.add(Manifest.permission.POST_NOTIFICATIONS)
             }
-            requestPermissions(permissions.toTypedArray(), REQUEST_LOCATION)
+            locationPermissionLauncher.launch(permissions.toTypedArray())
             return
         }
         continueStart(lat, lon)
@@ -322,6 +323,7 @@ class MainActivity : ComponentActivity() {
         notifyStatus("STOPPED", "Mock location is inactive")
     }
 
+    @Suppress("DEPRECATION")
     private fun isMockLocationSelected(): Boolean {
         return try {
             val appOps = getSystemService(APP_OPS_SERVICE) as AppOpsManager
@@ -375,7 +377,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val KEY_BATTERY_PROMPT_SHOWN = "battery_prompt_shown"
-        private const val REQUEST_LOCATION = 4108
         private const val SERVICE_STALE_MS = 8_000L
     }
 }
