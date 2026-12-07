@@ -56,6 +56,8 @@ class MainActivity : ComponentActivity() {
             settings.domStorageEnabled = true
             settings.allowFileAccess = true
             settings.allowContentAccess = false
+            settings.allowFileAccessFromFileURLs = false
+            settings.allowUniversalAccessFromFileURLs = false
             settings.loadsImagesAutomatically = true
             settings.setSupportZoom(false)
             settings.builtInZoomControls = false
