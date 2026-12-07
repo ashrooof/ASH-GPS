@@ -9,6 +9,8 @@ permissions:
 jobs:
   verify-and-build:
     runs-on: ubuntu-latest
+    env:
+      RELEASE_SIGNING_ENABLED: ${{ secrets.ASHGPS_KEYSTORE_BASE64 != '' && secrets.ASHGPS_KEYSTORE_PASSWORD != '' && secrets.ASHGPS_KEY_ALIAS != '' && secrets.ASHGPS_KEY_PASSWORD != '' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
       - name: Set up JDK 17
@@ -36,14 +38,14 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Decode release signing key
-        if: ${{ secrets.ASHGPS_KEYSTORE_BASE64 != '' && secrets.ASHGPS_KEYSTORE_PASSWORD != '' && secrets.ASHGPS_KEY_ALIAS != '' && secrets.ASHGPS_KEY_PASSWORD != '' }}
+        if: ${{ env.RELEASE_SIGNING_ENABLED == 'true' }}
         env:
           KEYSTORE_BASE64: ${{ secrets.ASHGPS_KEYSTORE_BASE64 }}
         run: |
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ashgps-release.jks"
           test -s "$RUNNER_TEMP/ashgps-release.jks"
       - name: Build signed release APK
-        if: ${{ secrets.ASHGPS_KEYSTORE_BASE64 != '' && secrets.ASHGPS_KEYSTORE_PASSWORD != '' && secrets.ASHGPS_KEY_ALIAS != '' && secrets.ASHGPS_KEY_PASSWORD != '' }}
+        if: ${{ env.RELEASE_SIGNING_ENABLED == 'true' }}
         env:
           ASHGPS_KEYSTORE_PATH: ${{ runner.temp }}/ashgps-release.jks
           ASHGPS_KEYSTORE_PASSWORD: ${{ secrets.ASHGPS_KEYSTORE_PASSWORD }}
@@ -51,14 +53,14 @@ jobs:
           ASHGPS_KEY_PASSWORD: ${{ secrets.ASHGPS_KEY_PASSWORD }}
         run: gradle --no-daemon :app:assembleRelease
       - name: Verify signed release APK
-        if: ${{ secrets.ASHGPS_KEYSTORE_BASE64 != '' && secrets.ASHGPS_KEYSTORE_PASSWORD != '' && secrets.ASHGPS_KEY_ALIAS != '' && secrets.ASHGPS_KEY_PASSWORD != '' }}
+        if: ${{ env.RELEASE_SIGNING_ENABLED == 'true' }}
         run: |
           APK=app/build/outputs/apk/release/app-release.apk
           test -s "$APK"
           apksigner verify --verbose "$APK"
           apksigner verify --print-certs "$APK"
       - name: Upload signed release APK
-        if: ${{ secrets.ASHGPS_KEYSTORE_BASE64 != '' && secrets.ASHGPS_KEYSTORE_PASSWORD != '' && secrets.ASHGPS_KEY_ALIAS != '' && secrets.ASHGPS_KEY_PASSWORD != '' }}
+        if: ${{ env.RELEASE_SIGNING_ENABLED == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: ASH-GPS-release-v0.7.1
