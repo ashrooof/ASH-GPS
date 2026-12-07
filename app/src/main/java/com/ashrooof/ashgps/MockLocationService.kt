@@ -87,6 +87,8 @@ class MockLocationService : Service() {
         } catch (error: Exception) {
             Log.e(TAG, "Unable to enter foreground mode", error)
             saveState(false, "ERROR", error.message ?: "Foreground location service could not start")
+            saved.edit().putBoolean(KEY_WANTED, false).apply()
+            broadcastStatus("ERROR", error.message ?: "Foreground location service could not start")
             stopSelf(startId)
             return START_NOT_STICKY
         }
