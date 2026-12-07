@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     pageReady = true
-                    view?.evaluateJavascript("document.querySelector('#ic2 .v').textContent='0.6.3'", null)
+                    view?.evaluateJavascript("document.querySelector('#ic2 .v').textContent='0.6.4';document.querySelectorAll('.soc').forEach(function(e){e.style.top='1644px'})", null)
                     val last = PlaceStore.last(this@MainActivity)
                     val prefs = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE)
                     val active = prefs.getBoolean(MockLocationService.KEY_ACTIVE, false)
@@ -259,8 +259,23 @@ class MainActivity : ComponentActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ContextCompat.startForegroundService(this, intent)
             else startService(intent)
             notifyStatus("STARTING", "Publishing mock location…", lat, lon)
+            requestBatteryOptimizationExemptionIfNeeded()
         } catch (error: Exception) {
             notifyStatus("ERROR", error.message ?: "Unable to start location service", lat, lon)
+        }
+    }
+
+    private fun requestBatteryOptimizationExemptionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        val powerManager = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        if (powerManager.isIgnoringBatteryOptimizations(packageName)) return
+        val prefs = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_BATTERY_PROMPT_SHOWN, false)) return
+        prefs.edit().putBoolean(KEY_BATTERY_PROMPT_SHOWN, true).apply()
+        try {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).setData(Uri.parse("package:$packageName")))
+        } catch (_: Exception) {
+            try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) { }
         }
     }
 
@@ -312,6 +327,7 @@ class MainActivity : ComponentActivity() {
     private fun validCoordinates(lat: Double, lon: Double) = lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0
 
     companion object {
+        private const val KEY_BATTERY_PROMPT_SHOWN = "battery_prompt_shown"
         private const val REQUEST_LOCATION = 4108
         private const val SERVICE_STALE_MS = 8_000L
     }
