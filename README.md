@@ -25,7 +25,7 @@ Android may still stop a service after a force-stop, reboot, permission revocati
 ## Privacy
 - Saved locations are stored locally using Android app preferences.
 - The app has no account system, advertising SDK, or analytics integration.
-- Internet access is used only for the web interface's external font resources.
+- Internet access is used for external font resources and links that the user chooses to open.
 - Location simulation is controlled by the user and requires selecting ASH GPS in Developer options.
 
 ## Build and verification
