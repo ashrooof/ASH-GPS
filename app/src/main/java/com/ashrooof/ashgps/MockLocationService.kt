@@ -59,9 +59,10 @@ class MockLocationService : Service() {
     private fun publishLocation() {
         for (provider in providers) {
             try {
-                if (provider !in locationManager.allProviders || !isTestProvider(provider)) {
-                    try { locationManager.addTestProvider(provider, false, false, false, false, true, true, true, Criteria.POWER_LOW, Criteria.ACCURACY_FINE) }
-                    catch (_: IllegalArgumentException) { }
+                try {
+                    locationManager.addTestProvider(provider, false, false, false, false, true, true, true, Criteria.POWER_LOW, Criteria.ACCURACY_FINE)
+                } catch (_: IllegalArgumentException) {
+                    // The provider may already be registered as a test provider after a service restart.
                 }
                 locationManager.setTestProviderEnabled(provider, true)
                 val location = Location(provider).apply {
@@ -82,12 +83,6 @@ class MockLocationService : Service() {
                 Log.e(TAG, "Unable to publish mock location for $provider", error)
             }
         }
-    }
-
-    private fun isTestProvider(provider: String): Boolean {
-        return try {
-            locationManager.getProvider(provider) != null
-        } catch (_: Exception) { false }
     }
 
     private fun createNotificationChannel() {
