@@ -115,15 +115,24 @@ class MainActivity : ComponentActivity() {
             if (coords != null) startMockSession(coords.first, coords.second)
             return
         }
-        // Recover a session if Android/OEM stopped the foreground service while ASH GPS was away.
+        // Refresh the visible state when returning from system settings or the notification shade.
+        // KEY_ACTIVE alone can be stale after an OEM process kill, so verify the last publish time too.
         if (pageReady) {
             val prefs = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE)
             val wanted = prefs.getBoolean(MockLocationService.KEY_WANTED, false)
             val lastPublish = prefs.getLong(MockLocationService.KEY_LAST_PUBLISH, 0L)
             val stale = System.currentTimeMillis() - lastPublish > SERVICE_STALE_MS
-            if (wanted && stale && isMockLocationSelected()) {
-                val coords = PlaceStore.last(this)
-                if (coords != null) startMockSession(coords.first, coords.second)
+            val active = prefs.getBoolean(MockLocationService.KEY_ACTIVE, false) && !stale
+            val state = if (active) "CONNECTED" else if (wanted) "RECONNECTING" else "STOPPED"
+            val detail = if (active) "Mock location is active"
+                else if (wanted) "Restoring the mock location session…"
+                else "Mock location is inactive"
+            val coords = PlaceStore.last(this)
+            notifyStatus(state, detail, coords?.first ?: Double.NaN, coords?.second ?: Double.NaN)
+
+            // Recover a session if Android/OEM stopped the foreground service while ASH GPS was away.
+            if (wanted && stale && isMockLocationSelected() && coords != null) {
+                startMockSession(coords.first, coords.second)
             }
         }
     }
@@ -141,7 +150,7 @@ class MainActivity : ComponentActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != REQUEST_LOCATION) return
-        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val granted = hasLocationPermission()
         if (granted) {
             val coords = pendingStart
             pendingStart = null
@@ -219,7 +228,7 @@ class MainActivity : ComponentActivity() {
             notifyStatus("INVALID COORDINATES", "Enter valid latitude and longitude")
             return
         }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+        if (!hasLocationPermission()) {
             pendingStart = lat to lon
             val permissions = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
             if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -316,15 +325,15 @@ class MainActivity : ComponentActivity() {
         try { startActivity(Intent(Intent.ACTION_VIEW, uri)) } catch (_: Exception) { }
     }
 
-    private fun parseCoordinates(value: String): Pair<Double, Double>? {
-        val parts = value.split(',', ';', ' ', '\n', '\t').filter { it.isNotBlank() }
-        if (parts.size != 2) return null
-        val lat = parts[0].toDoubleOrNull() ?: return null
-        val lon = parts[1].toDoubleOrNull() ?: return null
-        return if (validCoordinates(lat, lon)) lat to lon else null
+    private fun hasLocationPermission(): Boolean {
+        val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        return fine || coarse
     }
 
-    private fun validCoordinates(lat: Double, lon: Double) = lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0
+    private fun parseCoordinates(value: String): Pair<Double, Double>? = LocationCoordinates.parse(value)
+
+    private fun validCoordinates(lat: Double, lon: Double) = LocationCoordinates.isValid(lat, lon)
 
     companion object {
         private const val KEY_BATTERY_PROMPT_SHOWN = "battery_prompt_shown"
