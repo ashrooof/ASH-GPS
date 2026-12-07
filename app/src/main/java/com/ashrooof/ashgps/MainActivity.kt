@@ -71,6 +71,11 @@ class MainActivity : ComponentActivity() {
                     val state = if (active) prefs.getString(MockLocationService.KEY_STATUS, "CONNECTED") ?: "CONNECTED" else "STOPPED"
                     val detail = prefs.getString(MockLocationService.KEY_DETAIL, if (active) "Mock location is active" else "Mock location is inactive") ?: ""
                     notifyStatus(state, detail, last?.first ?: Double.NaN, last?.second ?: Double.NaN)
+                    val wanted = prefs.getBoolean(MockLocationService.KEY_WANTED, false)
+                    val lastPublish = prefs.getLong(MockLocationService.KEY_LAST_PUBLISH, 0L)
+                    if (wanted && System.currentTimeMillis() - lastPublish > SERVICE_STALE_MS && isMockLocationSelected()) {
+                        if (last != null) startMockSession(last.first, last.second)
+                    }
                 }
 
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
