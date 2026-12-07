@@ -40,8 +40,16 @@ android {
 
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = false
-            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
+            if (!hasReleaseSigning) {
+                throw GradleException("Release signing is mandatory. Configure the four ASHGPS signing environment variables.")
+            }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
