@@ -26,8 +26,22 @@ jobs:
         run: gradle --no-daemon :app:lintDebug :app:testDebugUnitTest
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
-      - name: Verify debug APK exists
-        run: test -s app/build/outputs/apk/debug/app-debug.apk
+      - name: Verify debug APK signature, alignment, package, and version
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n1)"
+          AAPT="$(find "$SDK_ROOT/build-tools" -type f -name aapt | sort -V | tail -n1)"
+          ZIPALIGN="$(find "$SDK_ROOT/build-tools" -type f -name zipalign | sort -V | tail -n1)"
+          test -s "$APK"
+          test -x "$APKSIGNER"
+          test -x "$AAPT"
+          test -x "$ZIPALIGN"
+          "$APKSIGNER" verify --verbose "$APK"
+          "$APKSIGNER" verify --print-certs "$APK"
+          "$ZIPALIGN" -c -v 4 "$APK"
+          "$AAPT" dump badging "$APK" | grep -F "package: name='com.ashrooof.ashgps' versionCode='12' versionName='0.7.1'"
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
