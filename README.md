@@ -2,19 +2,35 @@
 
 **ASH GPS — © أشـــــــروف**
 
-An ad-free Android location research and in-app QA workspace.
+ASH GPS is an Android mock-location controller for location testing and app QA.
 
 ## Current release
-- Version: 0.4.0
-- Custom ASH monogram branding and owner credit.
-- Premium light interface with Explore, Routes and Saved sections.
-- Interactive OpenStreetMap view, place search and coordinate selection.
-- Manual latitude/longitude entry and local route preview.
+- Version: 0.7.0
+- Manual latitude/longitude entry with range validation.
+- Saved locations (Location Stack) stored locally on the device.
+- Foreground location service with an ongoing notification and explicit Stop action.
+- Session state recovery when the app returns to the foreground.
+- Light blue interface and official ASH GPS launcher branding.
 
-## Privacy and scope
-- No advertising SDKs or ad placements are included.
-- Internet access is used for map tiles and place search.
-- Location simulation is limited to the app's own QA preview; it does not alter Android's device location or other apps.
+## Requirements
+- Android 8.0 (API 26) or newer.
+- Location permission (precise or approximate).
+- Enable Developer options and select **ASH GPS** as the mock location app.
 
-## Build
-Open with Android Studio and build the `app` debug variant.
+## Background behavior
+The app uses a foreground location service and a partial wake lock while a session is active. Some Android manufacturers apply additional battery controls. Allow the requested battery-optimization exemption if you want continuous sessions.
+
+Android may still stop a service after a force-stop, reboot, permission revocation, or manufacturer-specific restrictions. Reopen ASH GPS to restore a wanted session when possible. The app does not promise persistence after a force-stop or reboot.
+
+## Privacy
+- Saved locations are stored locally using Android app preferences.
+- The app has no account system, advertising SDK, or analytics integration.
+- Internet access is used only for the web interface's external font resources.
+- Location simulation is controlled by the user and requires selecting ASH GPS in Developer options.
+
+## Build and verification
+Build the debug APK with Android Studio or run:
+
+```bash
+gradle --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
+```
