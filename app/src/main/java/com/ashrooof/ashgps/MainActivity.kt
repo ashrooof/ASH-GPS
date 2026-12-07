@@ -65,14 +65,13 @@ class MainActivity : ComponentActivity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     pageReady = true
-                    view?.evaluateJavascript("document.querySelector('#ic2 .v').textContent='0.7.0';document.querySelectorAll('.soc').forEach(function(e){e.style.top='1644px'})", null)
+                    view?.evaluateJavascript("document.querySelector('#ic2 .v').textContent='0.7.1';document.querySelectorAll('.soc').forEach(function(e){e.style.top='1644px'})", null)
                     val last = PlaceStore.last(this@MainActivity)
                     val prefs = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE)
                     val wanted = prefs.getBoolean(MockLocationService.KEY_WANTED, false)
-                    val lastPublish = prefs.getLong(MockLocationService.KEY_LAST_PUBLISH, 0L)
-                    val stale = System.currentTimeMillis() - lastPublish > SERVICE_STALE_MS
                     val mockSelected = isMockLocationSelected()
-                    val active = prefs.getBoolean(MockLocationService.KEY_ACTIVE, false) && !stale && mockSelected
+                    val active = hasFreshServiceHeartbeat() && prefs.getBoolean(MockLocationService.KEY_ACTIVE, false) && wanted && mockSelected
+                    val stale = !hasFreshServiceHeartbeat()
                     val state = when {
                         active -> "CONNECTED"
                         wanted && !mockSelected -> "SETUP REQUIRED"
@@ -134,10 +133,9 @@ class MainActivity : ComponentActivity() {
         if (pageReady) {
             val prefs = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE)
             val wanted = prefs.getBoolean(MockLocationService.KEY_WANTED, false)
-            val lastPublish = prefs.getLong(MockLocationService.KEY_LAST_PUBLISH, 0L)
-            val stale = System.currentTimeMillis() - lastPublish > SERVICE_STALE_MS
             val mockSelected = isMockLocationSelected()
-            val active = prefs.getBoolean(MockLocationService.KEY_ACTIVE, false) && !stale && mockSelected
+            val active = hasFreshServiceHeartbeat() && prefs.getBoolean(MockLocationService.KEY_ACTIVE, false) && wanted && mockSelected
+            val stale = !hasFreshServiceHeartbeat()
             val coords = PlaceStore.last(this)
             val state = when {
                 active -> "CONNECTED"
@@ -325,7 +323,19 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) { false }
     }
 
-    private fun isServiceActive(): Boolean = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE).getBoolean(MockLocationService.KEY_ACTIVE, false)
+    private fun isServiceActive(): Boolean {
+        val prefs = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE)
+        return prefs.getBoolean(MockLocationService.KEY_WANTED, false) &&
+            prefs.getBoolean(MockLocationService.KEY_ACTIVE, false) &&
+            hasFreshServiceHeartbeat() && isMockLocationSelected()
+    }
+
+    private fun hasFreshServiceHeartbeat(): Boolean {
+        val lastPublish = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE)
+            .getLong(MockLocationService.KEY_LAST_PUBLISH, 0L)
+        val now = System.currentTimeMillis()
+        return lastPublish in (now - SERVICE_STALE_MS)..now
+    }
 
     private fun notifyStatus(state: String, detail: String, lat: Double = Double.NaN, lon: Double = Double.NaN) {
         if (!pageReady || !::webView.isInitialized) return
