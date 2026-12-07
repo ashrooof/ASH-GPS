@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 
@@ -22,6 +23,7 @@ class MockLocationService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var latitude = Double.NaN
     private var longitude = Double.NaN
+    private var cpuWakeLock: PowerManager.WakeLock? = null
     private var lastNotificationText: String? = null
     private var lastBroadcastStatus: String? = null
     private var lastBroadcastDetail: String? = null
@@ -86,10 +88,35 @@ class MockLocationService : Service() {
             return START_NOT_STICKY
         }
 
+        // Keep the CPU awake while this continuous location session is active.
+        acquireCpuWakeLock()
         // Publish immediately, then keep refreshing even when the Activity is closed.
         handler.removeCallbacks(ticker)
         ticker.run()
         return START_REDELIVER_INTENT
+    }
+
+    private fun acquireCpuWakeLock() {
+        try {
+            val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+            if (cpuWakeLock == null) {
+                cpuWakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:MockLocation")
+                    .apply { setReferenceCounted(false) }
+            }
+            if (cpuWakeLock?.isHeld != true) cpuWakeLock?.acquire()
+        } catch (error: Exception) {
+            Log.e(TAG, "Unable to acquire CPU wake lock", error)
+        }
+    }
+
+    private fun releaseCpuWakeLock() {
+        try {
+            if (cpuWakeLock?.isHeld == true) cpuWakeLock?.release()
+        } catch (error: Exception) {
+            Log.w(TAG, "Unable to release CPU wake lock", error)
+        } finally {
+            cpuWakeLock = null
+        }
     }
 
     private fun publishLocation() {
@@ -199,6 +226,7 @@ class MockLocationService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(ticker)
+        releaseCpuWakeLock()
         for (provider in providers) {
             try {
                 locationManager.setTestProviderEnabled(provider, false)
