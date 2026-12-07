@@ -13,37 +13,58 @@ object PlaceStore {
     private const val KEY_LAST_LAT = "last_lat"
     private const val KEY_LAST_LON = "last_lon"
 
-    fun load(context: Context): List<SavedPlace> {
+    @Synchronized fun load(context: Context): List<SavedPlace> {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PLACES, "[]") ?: "[]"
         return try {
             val array = JSONArray(raw)
             (0 until array.length()).mapNotNull { index ->
                 val item = array.optJSONObject(index) ?: return@mapNotNull null
-                SavedPlace(
-                    item.optString("id"),
-                    item.optString("name", "Saved location"),
-                    item.optDouble("lat", Double.NaN),
-                    item.optDouble("lon", Double.NaN)
-                ).takeIf { it.latitude.isFinite() && it.longitude.isFinite() }
+                val lat = item.optDouble("lat", Double.NaN)
+                val lon = item.optDouble("lon", Double.NaN)
+                if (!valid(lat, lon)) return@mapNotNull null
+                SavedPlace(item.optString("id"), item.optString("name", "Saved location"), lat, lon)
             }
         } catch (_: Exception) { emptyList() }
     }
 
-    fun add(context: Context, name: String, lat: Double, lon: Double): List<SavedPlace> {
+    @Synchronized fun add(context: Context, name: String, lat: Double, lon: Double): List<SavedPlace> {
+        if (!valid(lat, lon)) return load(context)
         val updated = load(context).toMutableList()
-        updated.add(0, SavedPlace(UUID.randomUUID().toString(), name.trim().ifBlank { "Saved location" }, lat, lon))
+        updated.add(0, SavedPlace(UUID.randomUUID().toString(), cleanName(name), lat, lon))
         persist(context, updated)
         saveLast(context, lat, lon)
         return updated
     }
 
-    fun delete(context: Context, id: String): List<SavedPlace> {
-        val updated = load(context).filterNot { it.id == id }
+    @Synchronized fun rename(context: Context, id: String, name: String): Boolean {
+        var found = false
+        val updated = load(context).map {
+            if (it.id == id) { found = true; it.copy(name = cleanName(name)) } else it
+        }
+        if (found) persist(context, updated)
+        return found
+    }
+
+    @Synchronized fun delete(context: Context, id: String): Boolean {
+        val before = load(context)
+        val updated = before.filterNot { it.id == id }
+        if (updated.size == before.size) return false
         persist(context, updated)
-        return updated
+        return true
+    }
+
+    fun find(context: Context, id: String): SavedPlace? = load(context).firstOrNull { it.id == id }
+
+    fun toJson(context: Context): String {
+        val array = JSONArray()
+        load(context).forEach { place ->
+            array.put(JSONObject().put("id", place.id).put("name", place.name).put("lat", place.latitude).put("lon", place.longitude))
+        }
+        return array.toString()
     }
 
     fun saveLast(context: Context, lat: Double, lon: Double) {
+        if (!valid(lat, lon)) return
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_LAST_LAT, lat.toString())
             .putString(KEY_LAST_LON, lon.toString())
@@ -54,7 +75,7 @@ object PlaceStore {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val lat = prefs.getString(KEY_LAST_LAT, null)?.toDoubleOrNull() ?: return null
         val lon = prefs.getString(KEY_LAST_LON, null)?.toDoubleOrNull() ?: return null
-        return if (lat in -90.0..90.0 && lon in -180.0..180.0) lat to lon else null
+        return if (valid(lat, lon)) lat to lon else null
     }
 
     private fun persist(context: Context, places: List<SavedPlace>) {
@@ -62,6 +83,9 @@ object PlaceStore {
         places.forEach { place ->
             array.put(JSONObject().put("id", place.id).put("name", place.name).put("lat", place.latitude).put("lon", place.longitude))
         }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_PLACES, array.toString()).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_PLACES, array.toString()).commit()
     }
+
+    private fun cleanName(value: String) = value.trim().take(42).ifBlank { "Saved location" }
+    private fun valid(lat: Double, lon: Double) = lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0
 }
