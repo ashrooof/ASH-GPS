@@ -42,4 +42,4 @@ A signed release build requires a private keystore supplied through environment 
 - `ASHGPS_KEY_ALIAS`
 - `ASHGPS_KEY_PASSWORD`
 
-Never commit the keystore or its passwords. The GitHub Actions workflow uploads a signed release APK only when all four matching repository secrets are configured. Otherwise it still runs lint, unit tests, and produces a debug APK.
+Never commit the keystore or its passwords. The GitHub Actions workflow runs release lint and unit tests, then produces only a signed, R8-minified release APK. It fails closed when any signing secret is missing; no debug APK is uploaded.
