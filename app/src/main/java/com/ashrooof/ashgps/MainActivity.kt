@@ -107,6 +107,18 @@ class MainActivity : ComponentActivity() {
             val coords = pendingStart
             pendingStart = null
             if (coords != null) startMockSession(coords.first, coords.second)
+            return
+        }
+        // Recover a session if Android/OEM stopped the foreground service while ASH GPS was away.
+        if (pageReady) {
+            val prefs = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE)
+            val wanted = prefs.getBoolean(MockLocationService.KEY_WANTED, false)
+            val lastPublish = prefs.getLong(MockLocationService.KEY_LAST_PUBLISH, 0L)
+            val stale = System.currentTimeMillis() - lastPublish > SERVICE_STALE_MS
+            if (wanted && stale && isMockLocationSelected()) {
+                val coords = PlaceStore.last(this)
+                if (coords != null) startMockSession(coords.first, coords.second)
+            }
         }
     }
 
@@ -231,19 +243,25 @@ class MainActivity : ComponentActivity() {
     private fun startMockSession(lat: Double, lon: Double) {
         if (!validCoordinates(lat, lon)) return
         PlaceStore.saveLast(this, lat, lon)
+        getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE).edit()
+            .putBoolean(MockLocationService.KEY_WANTED, true)
+            .apply()
         val intent = Intent(this, MockLocationService::class.java)
             .putExtra(MockLocationService.EXTRA_LAT, lat)
             .putExtra(MockLocationService.EXTRA_LON, lon)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ContextCompat.startForegroundService(this, intent)
             else startService(intent)
-            notifyStatus("STARTING", "Starting mock location service", lat, lon)
+            notifyStatus("STARTING", "Publishing mock location…", lat, lon)
         } catch (error: Exception) {
             notifyStatus("ERROR", error.message ?: "Unable to start location service", lat, lon)
         }
     }
 
     private fun requestStopMockService() {
+        getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE).edit()
+            .putBoolean(MockLocationService.KEY_WANTED, false)
+            .apply()
         stopService(Intent(this, MockLocationService::class.java))
         notifyStatus("STOPPED", "Mock location is inactive")
     }
@@ -289,5 +307,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val REQUEST_LOCATION = 4108
+        private const val SERVICE_STALE_MS = 8_000L
     }
 }
