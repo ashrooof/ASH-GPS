@@ -43,33 +43,53 @@ class MockLocationService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            stopSelf()
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_WANTED, false).apply()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
 
         val saved = getSharedPreferences(PREFS, MODE_PRIVATE)
         val incomingLat = intent?.getDoubleExtra(EXTRA_LAT, Double.NaN) ?: Double.NaN
         val incomingLon = intent?.getDoubleExtra(EXTRA_LON, Double.NaN) ?: Double.NaN
-        val storedLat = saved.getFloat(KEY_LAT, Float.NaN).toDouble()
-        val storedLon = saved.getFloat(KEY_LON, Float.NaN).toDouble()
+        val storedLat = saved.getString(KEY_LAT_EXACT, null)?.toDoubleOrNull()
+            ?: saved.getFloat(KEY_LAT, Float.NaN).toDouble()
+        val storedLon = saved.getString(KEY_LON_EXACT, null)?.toDoubleOrNull()
+            ?: saved.getFloat(KEY_LON, Float.NaN).toDouble()
         latitude = if (incomingLat.isFinite() && incomingLat in -90.0..90.0) incomingLat else storedLat
         longitude = if (incomingLon.isFinite() && incomingLon in -180.0..180.0) incomingLon else storedLon
         if (!validCoordinates(latitude, longitude)) {
             saveState(false, "COORDINATES REQUIRED", "Enter coordinates before starting ASH GPS")
+            saved.edit().putBoolean(KEY_WANTED, false).apply()
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        saved.edit().putFloat(KEY_LAT, latitude.toFloat()).putFloat(KEY_LON, longitude.toFloat()).apply()
 
-        val notification = buildNotification("Preparing mock location…")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        saved.edit()
+            .putString(KEY_LAT_EXACT, latitude.toString())
+            .putString(KEY_LON_EXACT, longitude.toString())
+            .putFloat(KEY_LAT, latitude.toFloat())
+            .putFloat(KEY_LON, longitude.toFloat())
+            .putBoolean(KEY_WANTED, true)
+            .apply()
+
+        try {
+            val notification = buildNotification("Publishing mock location…")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (error: Exception) {
+            Log.e(TAG, "Unable to enter foreground mode", error)
+            saveState(false, "ERROR", error.message ?: "Foreground location service could not start")
+            stopSelf(startId)
+            return START_NOT_STICKY
         }
+
+        // Publish immediately, then keep refreshing even when the Activity is closed.
         handler.removeCallbacks(ticker)
-        handler.post(ticker)
-        return START_STICKY
+        ticker.run()
+        return START_REDELIVER_INTENT
     }
 
     private fun publishLocation() {
@@ -83,7 +103,7 @@ class MockLocationService : Service() {
                         true, true, true, Criteria.POWER_LOW, Criteria.ACCURACY_FINE
                     )
                 } catch (_: IllegalArgumentException) {
-                    // Existing test provider: update it rather than registering a second copy.
+                    // The test provider already exists; update it.
                 }
                 locationManager.setTestProviderEnabled(provider, true)
                 val location = Location(provider).apply {
@@ -99,8 +119,8 @@ class MockLocationService : Service() {
                 locationManager.setTestProviderLocation(provider, location)
                 published = true
             } catch (error: SecurityException) {
-                firstError = error.message ?: "Select ASH GPS as the mock location app"
-                Log.e(TAG, "Mock location permission is not enabled", error)
+                if (firstError == null) firstError = error.message ?: "Select ASH GPS as the mock location app"
+                Log.e(TAG, "Mock location permission is not enabled for $provider", error)
             } catch (error: Exception) {
                 if (firstError == null) firstError = error.message ?: "Unable to publish mock location"
                 Log.e(TAG, "Unable to publish mock location for $provider", error)
@@ -108,6 +128,9 @@ class MockLocationService : Service() {
         }
 
         if (published) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putLong(KEY_LAST_PUBLISH, System.currentTimeMillis())
+                .apply()
             saveState(true, "CONNECTED", "Mock location is active")
             updateNotification("Mock location active • ${format(latitude)}, ${format(longitude)}")
             broadcastStatus("CONNECTED", "Mock location is active")
@@ -170,7 +193,7 @@ class MockLocationService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // The foreground service intentionally remains alive when the app task is swiped away.
+        // Keep the foreground mock-location session alive after the app task is swiped away.
         super.onTaskRemoved(rootIntent)
     }
 
@@ -182,15 +205,18 @@ class MockLocationService : Service() {
                 locationManager.removeTestProvider(provider)
             } catch (_: Exception) { }
         }
-        saveState(false, "STOPPED", "Mock location is inactive")
-        broadcastStatus("STOPPED", "Mock location is inactive")
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        // Preserve KEY_WANTED when Android kills the service unexpectedly; explicit Stop clears it.
+        if (!prefs.getBoolean(KEY_WANTED, false)) {
+            saveState(false, "STOPPED", "Mock location is inactive")
+        }
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun format(value: Double) = String.format(java.util.Locale.US, "%.5f", value)
+    private fun format(value: Double) = String.format(java.util.Locale.US, "%.6f", value)
     private fun validCoordinates(lat: Double, lon: Double) = lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0
 
     companion object {
@@ -203,12 +229,16 @@ class MockLocationService : Service() {
         const val PREFS = "ash_gps_session"
         const val KEY_LAT = "last_lat"
         const val KEY_LON = "last_lon"
+        const val KEY_LAT_EXACT = "last_lat_exact"
+        const val KEY_LON_EXACT = "last_lon_exact"
         const val KEY_ACTIVE = "active"
         const val KEY_STATUS = "status"
         const val KEY_DETAIL = "detail"
+        const val KEY_WANTED = "wanted"
+        const val KEY_LAST_PUBLISH = "last_publish"
         private const val TAG = "ASH_GPS_MOCK"
         private const val CHANNEL_ID = "ash_gps_location"
         private const val NOTIFICATION_ID = 4107
-        private const val UPDATE_INTERVAL_MS = 2000L
+        private const val UPDATE_INTERVAL_MS = 1500L
     }
 }
