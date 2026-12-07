@@ -65,12 +65,12 @@ class MainActivity : ComponentActivity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     pageReady = true
-                    val last = PlaceStore.last(this@MainActivity) ?: DEFAULT_COORDINATES
+                    val last = PlaceStore.last(this@MainActivity)
                     val prefs = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE)
                     val active = prefs.getBoolean(MockLocationService.KEY_ACTIVE, false)
                     val state = if (active) prefs.getString(MockLocationService.KEY_STATUS, "CONNECTED") ?: "CONNECTED" else "STOPPED"
                     val detail = prefs.getString(MockLocationService.KEY_DETAIL, if (active) "Mock location is active" else "Mock location is inactive") ?: ""
-                    notifyStatus(state, detail, last.first, last.second)
+                    notifyStatus(state, detail, last?.first ?: Double.NaN, last?.second ?: Double.NaN)
                 }
 
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -104,9 +104,9 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         if (waitingForMockSelection && isMockLocationSelected()) {
             waitingForMockSelection = false
-            val coords = pendingStart ?: PlaceStore.last(this) ?: DEFAULT_COORDINATES
+            val coords = pendingStart
             pendingStart = null
-            startMockSession(coords.first, coords.second)
+            if (coords != null) startMockSession(coords.first, coords.second)
         }
     }
 
@@ -125,9 +125,9 @@ class MainActivity : ComponentActivity() {
         if (requestCode != REQUEST_LOCATION) return
         val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (granted) {
-            val coords = pendingStart ?: PlaceStore.last(this) ?: DEFAULT_COORDINATES
+            val coords = pendingStart
             pendingStart = null
-            continueStart(coords.first, coords.second)
+            if (coords != null) continueStart(coords.first, coords.second) else notifyStatus("COORDINATES REQUIRED", "Enter latitude and longitude before starting")
         } else {
             pendingStart = null
             notifyStatus("PERMISSION REQUIRED", "Allow location permission to start ASH GPS")
@@ -135,10 +135,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private inner class AshGpsBridge {
-        @JavascriptInterface fun toggleLocation(enable: Boolean) {
+        @JavascriptInterface fun toggleLocation(enable: Boolean, coordinateText: String) {
             runOnUiThread {
                 if (enable) {
-                    val coords = PlaceStore.last(this@MainActivity) ?: DEFAULT_COORDINATES
+                    val coords = parseCoordinates(coordinateText)
+                    if (coords == null) {
+                        notifyStatus("COORDINATES REQUIRED", "Enter latitude and longitude before starting")
+                        return@runOnUiThread
+                    }
                     beginStart(coords.first, coords.second)
                 } else {
                     waitingForMockSelection = false
@@ -273,10 +277,17 @@ class MainActivity : ComponentActivity() {
         try { startActivity(Intent(Intent.ACTION_VIEW, uri)) } catch (_: Exception) { }
     }
 
+    private fun parseCoordinates(value: String): Pair<Double, Double>? {
+        val parts = value.split(',', ';', ' ', '\\n', '\\t').filter { it.isNotBlank() }
+        if (parts.size != 2) return null
+        val lat = parts[0].toDoubleOrNull() ?: return null
+        val lon = parts[1].toDoubleOrNull() ?: return null
+        return if (validCoordinates(lat, lon)) lat to lon else null
+    }
+
     private fun validCoordinates(lat: Double, lon: Double) = lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0
 
     companion object {
         private const val REQUEST_LOCATION = 4108
-        private val DEFAULT_COORDINATES = 30.0444 to 31.2357
     }
 }
