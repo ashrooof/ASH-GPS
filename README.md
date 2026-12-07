@@ -5,7 +5,7 @@
 ASH GPS is an Android mock-location controller for location testing and app QA.
 
 ## Current release
-- Version: 0.7.0
+- Version: 0.7.1
 - Manual latitude/longitude entry with range validation.
 - Saved locations (Location Stack) stored locally on the device.
 - Foreground location service with an ongoing notification and explicit Stop action.
@@ -30,8 +30,16 @@ Android may still stop a service after a force-stop, reboot, permission revocati
 - Location simulation is controlled by the user and requires selecting ASH GPS in Developer options.
 
 ## Build and verification
-Build the debug APK with Android Studio or run:
+Run static analysis, unit tests, and the debug build with:
 
 ```bash
 gradle --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
 ```
+
+A signed release build requires a private keystore supplied through environment variables:
+- `ASHGPS_KEYSTORE_PATH`
+- `ASHGPS_KEYSTORE_PASSWORD`
+- `ASHGPS_KEY_ALIAS`
+- `ASHGPS_KEY_PASSWORD`
+
+Never commit the keystore or its passwords. The GitHub Actions workflow uploads a signed release APK only when all four matching repository secrets are configured. Otherwise it still runs lint, unit tests, and produces a debug APK.
