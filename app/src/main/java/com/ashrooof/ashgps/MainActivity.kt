@@ -278,7 +278,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun parseCoordinates(value: String): Pair<Double, Double>? {
-        val parts = value.split(',', ';', ' ', '\\n', '\\t').filter { it.isNotBlank() }
+        val parts = value.split(',', ';', ' ', '\n', '\t').filter { it.isNotBlank() }
         if (parts.size != 2) return null
         val lat = parts[0].toDoubleOrNull() ?: return null
         val lon = parts[1].toDoubleOrNull() ?: return null
