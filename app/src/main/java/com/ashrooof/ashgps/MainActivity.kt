@@ -102,8 +102,7 @@ class MainActivity : ComponentActivity() {
         setContentView(webView)
 
         val filter = android.content.IntentFilter(MockLocationService.ACTION_STATUS)
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else registerReceiver(statusReceiver, filter)
+        ContextCompat.registerReceiver(this, statusReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onResume() {
@@ -268,8 +267,7 @@ class MainActivity : ComponentActivity() {
             .putExtra(MockLocationService.EXTRA_LAT, lat)
             .putExtra(MockLocationService.EXTRA_LON, lon)
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ContextCompat.startForegroundService(this, intent)
-            else startService(intent)
+            ContextCompat.startForegroundService(this, intent)
             notifyStatus("STARTING", "Publishing mock location…", lat, lon)
             requestBatteryOptimizationExemptionIfNeeded()
         } catch (error: Exception) {
@@ -278,7 +276,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestBatteryOptimizationExemptionIfNeeded() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
         val powerManager = getSystemService(POWER_SERVICE) as android.os.PowerManager
         if (powerManager.isIgnoringBatteryOptimizations(packageName)) return
         val prefs = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE)
