@@ -207,12 +207,14 @@ class MockLocationService : Service() {
         val stopPending = PendingIntent.getService(this, 4107, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val openPending = PendingIntent.getActivity(this, 4108, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = Notification.Builder(this, CHANNEL_ID)
+        val stopIcon = android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_pause)
+        val stopAction = Notification.Action.Builder(stopIcon, "Stop", stopPending).build()
         return builder.setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentTitle("ASH GPS")
             .setContentText(message)
             .setContentIntent(openPending)
             .setOngoing(true)
-            .addAction(android.R.drawable.ic_media_pause, "Stop", stopPending)
+            .addAction(stopAction)
             .build()
     }
 
