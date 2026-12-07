@@ -293,6 +293,10 @@ class MainActivity : ComponentActivity() {
             notifyStatus("STARTING", "Publishing mock location…", lat, lon)
             requestBatteryOptimizationExemptionIfNeeded()
         } catch (error: Exception) {
+            getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE).edit()
+                .putBoolean(MockLocationService.KEY_WANTED, false)
+                .putBoolean(MockLocationService.KEY_ACTIVE, false)
+                .apply()
             notifyStatus("ERROR", error.message ?: "Unable to start location service", lat, lon)
         }
     }
