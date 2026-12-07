@@ -65,17 +65,29 @@ class MainActivity : ComponentActivity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     pageReady = true
-                    view?.evaluateJavascript("document.querySelector('#ic2 .v').textContent='0.6.4';document.querySelectorAll('.soc').forEach(function(e){e.style.top='1644px'})", null)
+                    view?.evaluateJavascript("document.querySelector('#ic2 .v').textContent='0.7.0';document.querySelectorAll('.soc').forEach(function(e){e.style.top='1644px'})", null)
                     val last = PlaceStore.last(this@MainActivity)
                     val prefs = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE)
-                    val active = prefs.getBoolean(MockLocationService.KEY_ACTIVE, false)
-                    val state = if (active) prefs.getString(MockLocationService.KEY_STATUS, "CONNECTED") ?: "CONNECTED" else "STOPPED"
-                    val detail = prefs.getString(MockLocationService.KEY_DETAIL, if (active) "Mock location is active" else "Mock location is inactive") ?: ""
-                    notifyStatus(state, detail, last?.first ?: Double.NaN, last?.second ?: Double.NaN)
                     val wanted = prefs.getBoolean(MockLocationService.KEY_WANTED, false)
                     val lastPublish = prefs.getLong(MockLocationService.KEY_LAST_PUBLISH, 0L)
-                    if (wanted && System.currentTimeMillis() - lastPublish > SERVICE_STALE_MS && isMockLocationSelected()) {
-                        if (last != null) startMockSession(last.first, last.second)
+                    val stale = System.currentTimeMillis() - lastPublish > SERVICE_STALE_MS
+                    val mockSelected = isMockLocationSelected()
+                    val active = prefs.getBoolean(MockLocationService.KEY_ACTIVE, false) && !stale && mockSelected
+                    val state = when {
+                        active -> "CONNECTED"
+                        wanted && !mockSelected -> "SETUP REQUIRED"
+                        wanted -> "RECONNECTING"
+                        else -> "STOPPED"
+                    }
+                    val detail = when {
+                        active -> "Mock location is active"
+                        wanted && !mockSelected -> "Select ASH GPS in Developer options"
+                        wanted -> "Restoring the mock location session…"
+                        else -> "Mock location is inactive"
+                    }
+                    notifyStatus(state, detail, last?.first ?: Double.NaN, last?.second ?: Double.NaN)
+                    if (wanted && stale && mockSelected && last != null) {
+                        startMockSession(last.first, last.second)
                     }
                 }
 
@@ -102,28 +114,49 @@ class MainActivity : ComponentActivity() {
         setContentView(webView)
 
         val filter = android.content.IntentFilter(MockLocationService.ACTION_STATUS)
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else registerReceiver(statusReceiver, filter)
+        ContextCompat.registerReceiver(this, statusReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onResume() {
         super.onResume()
-        if (waitingForMockSelection && isMockLocationSelected()) {
-            waitingForMockSelection = false
-            val coords = pendingStart
-            pendingStart = null
-            if (coords != null) startMockSession(coords.first, coords.second)
+        if (waitingForMockSelection) {
+            if (isMockLocationSelected()) {
+                waitingForMockSelection = false
+                val coords = pendingStart
+                pendingStart = null
+                if (coords != null) startMockSession(coords.first, coords.second)
+            }
+            // Keep the setup instruction visible until the user selects ASH GPS.
             return
         }
-        // Recover a session if Android/OEM stopped the foreground service while ASH GPS was away.
+        // Refresh the visible state when returning from system settings or the notification shade.
+        // KEY_ACTIVE alone can be stale after an OEM process kill, so verify the last publish time too.
         if (pageReady) {
             val prefs = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE)
             val wanted = prefs.getBoolean(MockLocationService.KEY_WANTED, false)
             val lastPublish = prefs.getLong(MockLocationService.KEY_LAST_PUBLISH, 0L)
             val stale = System.currentTimeMillis() - lastPublish > SERVICE_STALE_MS
-            if (wanted && stale && isMockLocationSelected()) {
-                val coords = PlaceStore.last(this)
-                if (coords != null) startMockSession(coords.first, coords.second)
+            val mockSelected = isMockLocationSelected()
+            val active = prefs.getBoolean(MockLocationService.KEY_ACTIVE, false) && !stale && mockSelected
+            val coords = PlaceStore.last(this)
+            val state = when {
+                active -> "CONNECTED"
+                wanted && !mockSelected -> "SETUP REQUIRED"
+                wanted -> "RECONNECTING"
+                else -> "STOPPED"
+            }
+            val detail = when {
+                active -> "Mock location is active"
+                wanted && !mockSelected -> "Select ASH GPS in Developer options"
+                wanted && coords == null -> "Enter coordinates before restoring the session"
+                wanted -> "Restoring the mock location session…"
+                else -> "Mock location is inactive"
+            }
+            notifyStatus(state, detail, coords?.first ?: Double.NaN, coords?.second ?: Double.NaN)
+
+            // Recover a session if Android/OEM stopped the foreground service while ASH GPS was away.
+            if (wanted && stale && mockSelected && coords != null) {
+                startMockSession(coords.first, coords.second)
             }
         }
     }
@@ -141,7 +174,7 @@ class MainActivity : ComponentActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != REQUEST_LOCATION) return
-        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val granted = hasLocationPermission()
         if (granted) {
             val coords = pendingStart
             pendingStart = null
@@ -219,7 +252,7 @@ class MainActivity : ComponentActivity() {
             notifyStatus("INVALID COORDINATES", "Enter valid latitude and longitude")
             return
         }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+        if (!hasLocationPermission()) {
             pendingStart = lat to lon
             val permissions = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
             if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -256,8 +289,7 @@ class MainActivity : ComponentActivity() {
             .putExtra(MockLocationService.EXTRA_LAT, lat)
             .putExtra(MockLocationService.EXTRA_LON, lon)
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ContextCompat.startForegroundService(this, intent)
-            else startService(intent)
+            ContextCompat.startForegroundService(this, intent)
             notifyStatus("STARTING", "Publishing mock location…", lat, lon)
             requestBatteryOptimizationExemptionIfNeeded()
         } catch (error: Exception) {
@@ -266,7 +298,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestBatteryOptimizationExemptionIfNeeded() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
         val powerManager = getSystemService(POWER_SERVICE) as android.os.PowerManager
         if (powerManager.isIgnoringBatteryOptimizations(packageName)) return
         val prefs = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE)
@@ -316,15 +347,15 @@ class MainActivity : ComponentActivity() {
         try { startActivity(Intent(Intent.ACTION_VIEW, uri)) } catch (_: Exception) { }
     }
 
-    private fun parseCoordinates(value: String): Pair<Double, Double>? {
-        val parts = value.split(',', ';', ' ', '\n', '\t').filter { it.isNotBlank() }
-        if (parts.size != 2) return null
-        val lat = parts[0].toDoubleOrNull() ?: return null
-        val lon = parts[1].toDoubleOrNull() ?: return null
-        return if (validCoordinates(lat, lon)) lat to lon else null
+    private fun hasLocationPermission(): Boolean {
+        val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        return fine || coarse
     }
 
-    private fun validCoordinates(lat: Double, lon: Double) = lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0
+    private fun parseCoordinates(value: String): Pair<Double, Double>? = LocationCoordinates.parse(value)
+
+    private fun validCoordinates(lat: Double, lon: Double) = LocationCoordinates.isValid(lat, lon)
 
     companion object {
         private const val KEY_BATTERY_PROMPT_SHOWN = "battery_prompt_shown"

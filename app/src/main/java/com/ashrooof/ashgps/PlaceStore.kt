@@ -93,9 +93,9 @@ object PlaceStore {
         places.forEach { place ->
             array.put(JSONObject().put("id", place.id).put("name", place.name).put("lat", place.latitude).put("lon", place.longitude))
         }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_PLACES, array.toString()).commit()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_PLACES, array.toString()).apply()
     }
 
     private fun cleanName(value: String) = value.trim().take(42).ifBlank { "Saved location" }
-    private fun valid(lat: Double, lon: Double) = lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0
+    private fun valid(lat: Double, lon: Double) = LocationCoordinates.isValid(lat, lon)
 }

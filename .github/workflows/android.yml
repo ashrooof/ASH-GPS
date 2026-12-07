@@ -1,7 +1,7 @@
 name: Android APK
 on:
   push:
-    branches: [ "main", "master" ]
+    branches: [ "main", "master", "release/0.7.0-stability-audit" ]
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,6 +19,16 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Run static checks and unit tests
+        run: gradle --no-daemon :app:lintDebug :app:testDebugUnitTest
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ASH-GPS-lint-report
+          path: app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Upload APK

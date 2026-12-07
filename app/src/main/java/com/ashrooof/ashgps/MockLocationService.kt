@@ -7,9 +7,9 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.location.Criteria
 import android.location.Location
 import android.location.LocationManager
+import android.location.provider.ProviderProperties
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -33,6 +33,7 @@ class MockLocationService : Service() {
     private val ticker = object : Runnable {
         override fun run() {
             publishLocation()
+            if (cpuWakeLock?.isHeld != true) acquireCpuWakeLock()
             handler.postDelayed(this, UPDATE_INTERVAL_MS)
         }
     }
@@ -46,6 +47,8 @@ class MockLocationService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_WANTED, false).apply()
+            saveState(false, "STOPPED", "Mock location is inactive")
+            broadcastStatus("STOPPED", "Mock location is inactive")
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -103,7 +106,7 @@ class MockLocationService : Service() {
                 cpuWakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:MockLocation")
                     .apply { setReferenceCounted(false) }
             }
-            if (cpuWakeLock?.isHeld != true) cpuWakeLock?.acquire()
+            if (cpuWakeLock?.isHeld != true) cpuWakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS)
         } catch (error: Exception) {
             Log.e(TAG, "Unable to acquire CPU wake lock", error)
         }
@@ -127,7 +130,7 @@ class MockLocationService : Service() {
                 try {
                     locationManager.addTestProvider(
                         provider, false, false, false, false,
-                        true, true, true, Criteria.POWER_LOW, Criteria.ACCURACY_FINE
+                        true, true, true, ProviderProperties.POWER_USAGE_LOW, ProviderProperties.ACCURACY_FINE
                     )
                 } catch (_: IllegalArgumentException) {
                     // The test provider already exists; update it.
@@ -245,7 +248,7 @@ class MockLocationService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun format(value: Double) = String.format(java.util.Locale.US, "%.6f", value)
-    private fun validCoordinates(lat: Double, lon: Double) = lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0
+    private fun validCoordinates(lat: Double, lon: Double) = LocationCoordinates.isValid(lat, lon)
 
     companion object {
         const val ACTION_STOP = "com.ashrooof.ashgps.STOP_MOCK"
@@ -268,5 +271,6 @@ class MockLocationService : Service() {
         private const val CHANNEL_ID = "ash_gps_location"
         private const val NOTIFICATION_ID = 4107
         private const val UPDATE_INTERVAL_MS = 1500L
+        private const val WAKE_LOCK_TIMEOUT_MS = 10 * 60 * 1000L
     }
 }
