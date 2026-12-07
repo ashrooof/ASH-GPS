@@ -195,18 +195,16 @@ class MockLocationService : Service() {
     }
 
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(CHANNEL_ID, "ASH GPS location session", NotificationManager.IMPORTANCE_LOW)
-            channel.description = "Keeps the selected mock location active while ASH GPS is running."
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-        }
+        val channel = NotificationChannel(CHANNEL_ID, "ASH GPS location session", NotificationManager.IMPORTANCE_LOW)
+        channel.description = "Keeps the selected mock location active while ASH GPS is running."
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
     private fun buildNotification(message: String): Notification {
         val stopIntent = Intent(this, MockLocationService::class.java).setAction(ACTION_STOP)
         val stopPending = PendingIntent.getService(this, 4107, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val openPending = PendingIntent.getActivity(this, 4108, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL_ID) else Notification.Builder(this)
+        val builder = Notification.Builder(this, CHANNEL_ID)
         return builder.setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentTitle("ASH GPS")
             .setContentText(message)
