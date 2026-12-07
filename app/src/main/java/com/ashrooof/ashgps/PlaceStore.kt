@@ -12,6 +12,7 @@ object PlaceStore {
     private const val KEY_PLACES = "places"
     private const val KEY_LAST_LAT = "last_lat"
     private const val KEY_LAST_LON = "last_lon"
+    private const val KEY_DEFAULT_COORDINATES_MIGRATED = "legacy_default_coordinates_migrated"
 
     @Synchronized fun load(context: Context): List<SavedPlace> {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PLACES, "[]") ?: "[]"
@@ -73,6 +74,15 @@ object PlaceStore {
 
     fun last(context: Context): Pair<Double, Double>? {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_DEFAULT_COORDINATES_MIGRATED, false)) {
+            val oldLat = prefs.getString(KEY_LAST_LAT, null)?.toDoubleOrNull()
+            val oldLon = prefs.getString(KEY_LAST_LON, null)?.toDoubleOrNull()
+            val editor = prefs.edit().putBoolean(KEY_DEFAULT_COORDINATES_MIGRATED, true)
+            if (oldLat == 30.0444 && oldLon == 31.2357) {
+                editor.remove(KEY_LAST_LAT).remove(KEY_LAST_LON)
+            }
+            editor.apply()
+        }
         val lat = prefs.getString(KEY_LAST_LAT, null)?.toDoubleOrNull() ?: return null
         val lon = prefs.getString(KEY_LAST_LON, null)?.toDoubleOrNull() ?: return null
         return if (valid(lat, lon)) lat to lon else null
