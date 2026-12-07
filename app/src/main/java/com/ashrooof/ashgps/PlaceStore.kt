@@ -97,5 +97,5 @@ object PlaceStore {
     }
 
     private fun cleanName(value: String) = value.trim().take(42).ifBlank { "Saved location" }
-    private fun valid(lat: Double, lon: Double) = lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0
+    private fun valid(lat: Double, lon: Double) = LocationCoordinates.isValid(lat, lon)
 }
