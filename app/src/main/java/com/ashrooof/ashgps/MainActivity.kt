@@ -22,6 +22,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 
@@ -30,6 +31,20 @@ class MainActivity : ComponentActivity() {
     private var pageReady = false
     private var pendingStart: Pair<Double, Double>? = null
     private var waitingForMockSelection = false
+
+    private val locationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        if (hasLocationPermission()) {
+            val coords = pendingStart
+            pendingStart = null
+            if (coords != null) continueStart(coords.first, coords.second)
+            else notifyStatus("COORDINATES REQUIRED", "Enter latitude and longitude before starting")
+        } else {
+            pendingStart = null
+            notifyStatus("PERMISSION REQUIRED", "Allow location permission to start ASH GPS")
+        }
+    }
 
     private val statusReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -56,6 +71,8 @@ class MainActivity : ComponentActivity() {
             settings.domStorageEnabled = true
             settings.allowFileAccess = true
             settings.allowContentAccess = false
+            settings.allowFileAccessFromFileURLs = false
+            settings.allowUniversalAccessFromFileURLs = false
             settings.loadsImagesAutomatically = true
             settings.setSupportZoom(false)
             settings.builtInZoomControls = false
@@ -65,14 +82,13 @@ class MainActivity : ComponentActivity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     pageReady = true
-                    view?.evaluateJavascript("document.querySelector('#ic2 .v').textContent='0.7.0';document.querySelectorAll('.soc').forEach(function(e){e.style.top='1644px'})", null)
+                    view?.evaluateJavascript("document.querySelector('#ic2 .v').textContent='0.7.1';document.querySelectorAll('.soc').forEach(function(e){e.style.top='1644px'})", null)
                     val last = PlaceStore.last(this@MainActivity)
                     val prefs = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE)
                     val wanted = prefs.getBoolean(MockLocationService.KEY_WANTED, false)
-                    val lastPublish = prefs.getLong(MockLocationService.KEY_LAST_PUBLISH, 0L)
-                    val stale = System.currentTimeMillis() - lastPublish > SERVICE_STALE_MS
                     val mockSelected = isMockLocationSelected()
-                    val active = prefs.getBoolean(MockLocationService.KEY_ACTIVE, false) && !stale && mockSelected
+                    val active = hasFreshServiceHeartbeat() && prefs.getBoolean(MockLocationService.KEY_ACTIVE, false) && wanted && mockSelected
+                    val stale = !hasFreshServiceHeartbeat()
                     val state = when {
                         active -> "CONNECTED"
                         wanted && !mockSelected -> "SETUP REQUIRED"
@@ -134,10 +150,9 @@ class MainActivity : ComponentActivity() {
         if (pageReady) {
             val prefs = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE)
             val wanted = prefs.getBoolean(MockLocationService.KEY_WANTED, false)
-            val lastPublish = prefs.getLong(MockLocationService.KEY_LAST_PUBLISH, 0L)
-            val stale = System.currentTimeMillis() - lastPublish > SERVICE_STALE_MS
             val mockSelected = isMockLocationSelected()
-            val active = prefs.getBoolean(MockLocationService.KEY_ACTIVE, false) && !stale && mockSelected
+            val active = hasFreshServiceHeartbeat() && prefs.getBoolean(MockLocationService.KEY_ACTIVE, false) && wanted && mockSelected
+            val stale = !hasFreshServiceHeartbeat()
             val coords = PlaceStore.last(this)
             val state = when {
                 active -> "CONNECTED"
@@ -169,20 +184,6 @@ class MainActivity : ComponentActivity() {
             webView.destroy()
         }
         super.onDestroy()
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode != REQUEST_LOCATION) return
-        val granted = hasLocationPermission()
-        if (granted) {
-            val coords = pendingStart
-            pendingStart = null
-            if (coords != null) continueStart(coords.first, coords.second) else notifyStatus("COORDINATES REQUIRED", "Enter latitude and longitude before starting")
-        } else {
-            pendingStart = null
-            notifyStatus("PERMISSION REQUIRED", "Allow location permission to start ASH GPS")
-        }
     }
 
     private inner class AshGpsBridge {
@@ -258,7 +259,7 @@ class MainActivity : ComponentActivity() {
             if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 permissions.add(Manifest.permission.POST_NOTIFICATIONS)
             }
-            requestPermissions(permissions.toTypedArray(), REQUEST_LOCATION)
+            locationPermissionLauncher.launch(permissions.toTypedArray())
             return
         }
         continueStart(lat, lon)
@@ -293,6 +294,10 @@ class MainActivity : ComponentActivity() {
             notifyStatus("STARTING", "Publishing mock location…", lat, lon)
             requestBatteryOptimizationExemptionIfNeeded()
         } catch (error: Exception) {
+            getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE).edit()
+                .putBoolean(MockLocationService.KEY_WANTED, false)
+                .putBoolean(MockLocationService.KEY_ACTIVE, false)
+                .apply()
             notifyStatus("ERROR", error.message ?: "Unable to start location service", lat, lon)
         }
     }
@@ -318,6 +323,7 @@ class MainActivity : ComponentActivity() {
         notifyStatus("STOPPED", "Mock location is inactive")
     }
 
+    @Suppress("DEPRECATION")
     private fun isMockLocationSelected(): Boolean {
         return try {
             val appOps = getSystemService(APP_OPS_SERVICE) as AppOpsManager
@@ -325,7 +331,19 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) { false }
     }
 
-    private fun isServiceActive(): Boolean = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE).getBoolean(MockLocationService.KEY_ACTIVE, false)
+    private fun isServiceActive(): Boolean {
+        val prefs = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE)
+        return prefs.getBoolean(MockLocationService.KEY_WANTED, false) &&
+            prefs.getBoolean(MockLocationService.KEY_ACTIVE, false) &&
+            hasFreshServiceHeartbeat() && isMockLocationSelected()
+    }
+
+    private fun hasFreshServiceHeartbeat(): Boolean {
+        val lastPublish = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE)
+            .getLong(MockLocationService.KEY_LAST_PUBLISH, 0L)
+        val now = System.currentTimeMillis()
+        return lastPublish in (now - SERVICE_STALE_MS)..now
+    }
 
     private fun notifyStatus(state: String, detail: String, lat: Double = Double.NaN, lon: Double = Double.NaN) {
         if (!pageReady || !::webView.isInitialized) return
@@ -359,7 +377,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val KEY_BATTERY_PROMPT_SHOWN = "battery_prompt_shown"
-        private const val REQUEST_LOCATION = 4108
         private const val SERVICE_STALE_MS = 8_000L
     }
 }
