@@ -1,3 +1,12 @@
+val releaseStoreFile = System.getenv("ASHGPS_KEYSTORE_PATH")
+val releaseStorePassword = System.getenv("ASHGPS_KEYSTORE_PASSWORD")
+val releaseKeyAlias = System.getenv("ASHGPS_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("ASHGPS_KEY_PASSWORD")
+val hasReleaseSigning = !releaseStoreFile.isNullOrBlank() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -18,15 +27,6 @@ android {
     }
 
 
-    val releaseStoreFile = System.getenv("ASHGPS_KEYSTORE_PATH")
-    val releaseStorePassword = System.getenv("ASHGPS_KEYSTORE_PASSWORD")
-    val releaseKeyAlias = System.getenv("ASHGPS_KEY_ALIAS")
-    val releaseKeyPassword = System.getenv("ASHGPS_KEY_PASSWORD")
-    val hasReleaseSigning = !releaseStoreFile.isNullOrBlank() &&
-        !releaseStorePassword.isNullOrBlank() &&
-        !releaseKeyAlias.isNullOrBlank() &&
-        !releaseKeyPassword.isNullOrBlank()
-
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
@@ -40,9 +40,6 @@ android {
 
     buildTypes {
         getByName("release") {
-            if (!hasReleaseSigning) {
-                throw GradleException("Release signing is mandatory. Configure the four ASHGPS signing environment variables.")
-            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -63,4 +60,10 @@ dependencies {
     implementation("androidx.activity:activity:1.10.0")
     implementation("androidx.core:core-ktx:1.15.0")
     testImplementation("junit:junit:4.13.2")
+}
+
+gradle.taskGraph.whenReady {
+    if (allTasks.any { it.path == ":app:assembleRelease" } && !hasReleaseSigning) {
+        throw GradleException("Release signing is mandatory. Configure the four ASHGPS signing environment variables.")
+    }
 }
