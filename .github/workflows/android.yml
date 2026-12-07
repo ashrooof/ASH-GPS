@@ -66,7 +66,15 @@ jobs:
           printf '%s\\n' "$CERT_INFO"
           printf '%s\\n' "$CERT_INFO" | grep -iF "e8:f6:71:41:53:8c:76:91:42:dc:23:67:75:85:f4:13:b9:fb:d9:39:d3:9b:03:ba:d4:55:30:2e:41:9a:47:a3"
           "$ZIPALIGN" -c -v 4 "$APK"
-          "$AAPT" dump badging "$APK" | grep -F "package: name='com.ashrooof.ashgps' versionCode='12' versionName='0.7.1'"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          printf '%s\\n' "$BADGING" | grep -F "package: name='com.ashrooof.ashgps' versionCode='12' versionName='0.7.1'"
+          if printf '%s\\n' "$BADGING" | grep -q '^application-debuggable'; then
+            echo "Release APK must not be debuggable"
+            exit 1
+          fi
+          PERMISSIONS="$("$AAPT" dump permissions "$APK")"
+          printf '%s\\n' "$PERMISSIONS" | grep -F "android.permission.ACCESS_FINE_LOCATION"
+          printf '%s\\n' "$PERMISSIONS" | grep -F "android.permission.FOREGROUND_SERVICE_LOCATION"
           sha256sum "$APK" | tee app/build/outputs/apk/release/SHA256SUMS.txt
       - name: Upload verified release APK
         uses: actions/upload-artifact@v4
