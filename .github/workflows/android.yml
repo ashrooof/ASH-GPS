@@ -6,6 +6,9 @@ on:
 permissions:
   contents: read
   actions: read
+concurrency:
+  group: ashgps-release-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -59,7 +62,9 @@ jobs:
           ZIPALIGN="$(find "$SDK_ROOT/build-tools" -type f -name zipalign | sort -V | tail -n1)"
           test -s "$APK"
           "$APKSIGNER" verify --verbose "$APK"
-          "$APKSIGNER" verify --print-certs "$APK"
+          CERT_INFO="$("$APKSIGNER" verify --print-certs "$APK")"
+          printf '%s\\n' "$CERT_INFO"
+          printf '%s\\n' "$CERT_INFO" | grep -iF "e8:f6:71:41:53:8c:76:91:42:dc:23:67:75:85:f4:13:b9:fb:d9:39:d3:9b:03:ba:d4:55:30:2e:41:9a:47:a3"
           "$ZIPALIGN" -c -v 4 "$APK"
           "$AAPT" dump badging "$APK" | grep -F "package: name='com.ashrooof.ashgps' versionCode='12' versionName='0.7.1'"
           sha256sum "$APK" | tee app/build/outputs/apk/release/SHA256SUMS.txt
