@@ -1,21 +1,30 @@
 package com.ashrooof.ashgps
 
-import android.annotation.SuppressLint
+import android.Manifest
+import android.app.AppOpsManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.os.Build
 import android.os.Bundle
+import android.os.Process
+import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -29,275 +38,326 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.util.Locale
 
-private val Canvas = Color(0xFFF6F7F9)
+private val Canvas = Color(0xFFF5F7FA)
 private val Paper = Color.White
-private val Ink = Color(0xFF151C2B)
-private val Secondary = Color(0xFF7C8493)
-private val Accent = Color(0xFF315EFb)
-private val Hairline = Color(0xFFE9ECF1)
-private val SoftBlue = Color(0xFFEEF2FF)
+private val Ink = Color(0xFF172033)
+private val Muted = Color(0xFF7D8797)
+private val Blue = Color(0xFF315EFB)
+private val SoftBlue = Color(0xFFEDF2FF)
+private val Line = Color(0xFFE7EBF2)
 private val Green = Color(0xFF16845B)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { AshGpsPremium() }
+        setContent { AshGpsApp() }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AshGpsPremium() {
-    var lat by remember { mutableStateOf("30.044400") }
-    var lon by remember { mutableStateOf("31.235700") }
-    var query by remember { mutableStateOf("") }
-    var mapStatus by remember { mutableStateOf("CAIRO, EGYPT") }
-    var preview by remember { mutableStateOf(false) }
-    var routeMode by remember { mutableStateOf(false) }
-    var speed by remember { mutableFloatStateOf(5f) }
+private fun AshGpsApp() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var lat by remember { mutableStateOf(PlaceStore.last(context)?.first?.let { String.format(Locale.US, "%.6f", it) } ?: "30.044400") }
+    var lon by remember { mutableStateOf(PlaceStore.last(context)?.second?.let { String.format(Locale.US, "%.6f", it) } ?: "31.235700") }
     var map by remember { mutableStateOf<WebView?>(null) }
     var tab by remember { mutableIntStateOf(0) }
-    var saved by remember { mutableStateOf(false) }
+    var places by remember { mutableStateOf(PlaceStore.load(context)) }
+    var placeName by remember { mutableStateOf("") }
+    var showSave by remember { mutableStateOf(false) }
+    var showSetup by remember { mutableStateOf(false) }
+    var mockAllowed by remember { mutableStateOf(isMockLocationSelected(context)) }
+    var mockActive by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("READY") }
 
-    MaterialTheme(colorScheme = lightColorScheme(primary = Accent, onPrimary = Color.White, background = Canvas, surface = Paper, onSurface = Ink)) {
+    val startSession = {
+        val latitude = lat.toDoubleOrNull()
+        val longitude = lon.toDoubleOrNull()
+        if (latitude == null || longitude == null || latitude !in -90.0..90.0 || longitude !in -180.0..180.0) {
+            status = "CHECK COORDINATES"
+        } else {
+            val intent = Intent(context, MockLocationService::class.java)
+                .putExtra(MockLocationService.EXTRA_LAT, latitude)
+                .putExtra(MockLocationService.EXTRA_LON, longitude)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
+                PlaceStore.saveLast(context, latitude, longitude)
+                mockActive = true
+                status = "SESSION REQUESTED"
+            } catch (_: Exception) {
+                status = "SETUP REQUIRED"
+                showSetup = true
+            }
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startSession() else status = "LOCATION PERMISSION DENIED"
+    }
+
+    MaterialTheme(colorScheme = lightColorScheme(primary = Blue, onPrimary = Color.White, background = Canvas, surface = Paper, onSurface = Ink)) {
         Scaffold(
             containerColor = Canvas,
             bottomBar = {
                 NavigationBar(containerColor = Paper, tonalElevation = 0.dp) {
                     NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.Explore, null) }, label = { Text("Explore") })
-                    NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.Route, null) }, label = { Text("Routes") })
-                    NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.BookmarkBorder, null) }, label = { Text("Saved") })
+                    NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.Layers, null) }, label = { Text("Location Stack") })
                 }
             }
-        ) { inset ->
+        ) { padding ->
             Column(
-                Modifier.fillMaxSize().padding(inset).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(15.dp)
             ) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(7.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).background(Ink), Alignment.Center) {
-                        Text("A", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpacing = (-2).sp)
-                        Box(Modifier.align(Alignment.BottomEnd).padding(7.dp).size(7.dp).clip(CircleShape).background(Accent))
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Ink), Alignment.Center) {
+                        Text("A", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black)
                     }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("ASH GPS", fontSize = 20.sp, color = Ink, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp)
-                        Text("LOCATION STUDIO", fontSize = 9.sp, color = Secondary, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                    Spacer(Modifier.width(11.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("ASH GPS", color = Ink, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                        Text("LOCATION STUDIO", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
                     }
-                    Surface(color = Color(0xFFEAF7F1), shape = CircleShape) {
-                        Row(Modifier.padding(horizontal = 11.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(6.dp).background(Green, CircleShape))
+                    Surface(color = if (mockActive) Color(0xFFE8F6EF) else SoftBlue, shape = CircleShape) {
+                        Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(if (mockActive) Green else Blue))
                             Spacer(Modifier.width(6.dp))
-                            Text("READY", fontSize = 9.sp, color = Green, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                            Text(if (mockActive) "ACTIVE" else status, color = if (mockActive) Green else Blue, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(if (tab == 1) "Route studio" else if (tab == 2) "Your places" else "Explore the world", fontSize = 28.sp, color = Ink, fontWeight = FontWeight.Bold, letterSpacing = (-.7).sp)
-                    Text(
-                        when (tab) {
-                            1 -> "Build and preview a route inside the app."
-                            2 -> "Keep the coordinates you want close."
-                            else -> "A precise, elegant workspace for location research."
-                        },
-                        color = Secondary, fontSize = 12.sp
-                    )
-                }
-
-                if (tab == 2) {
-                    Surface(color = Paper, shape = RoundedCornerShape(22.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Hairline)) {
-                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("SAVED LOCATIONS", color = Secondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-                            if (saved) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Place, null, tint = Accent)
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text("Saved point", color = Ink, fontWeight = FontWeight.SemiBold)
-                                        Text("$lat, $lon", color = Secondary, fontSize = 11.sp)
+                if (tab == 1) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Location Stack", color = Ink, fontSize = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.6).sp)
+                            Text("Your saved coordinates, always on this device.", color = Muted, fontSize = 11.sp)
+                        }
+                        Surface(color = SoftBlue, shape = RoundedCornerShape(15.dp)) {
+                            Icon(Icons.Default.Layers, null, tint = Blue, modifier = Modifier.padding(12.dp).size(22.dp))
+                        }
+                    }
+                    if (places.isEmpty()) {
+                        Surface(color = Paper, shape = RoundedCornerShape(22.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Line)) {
+                            Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Surface(color = SoftBlue, shape = CircleShape) { Icon(Icons.Default.Layers, null, tint = Blue, modifier = Modifier.padding(17.dp).size(28.dp)) }
+                                Text("Your stack is empty", color = Ink, fontWeight = FontWeight.Bold)
+                                Text("Choose a point on the map, then add it here.", color = Muted, fontSize = 11.sp)
+                                Button(onClick = { tab = 0 }, shape = RoundedCornerShape(12.dp)) { Text("EXPLORE MAP") }
+                            }
+                        }
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
+                            items(places, key = { it.id }) { place ->
+                                Surface(color = Paper, shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Line)) {
+                                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Surface(color = SoftBlue, shape = RoundedCornerShape(12.dp)) {
+                                            Icon(Icons.Default.Place, null, tint = Blue, modifier = Modifier.padding(10.dp).size(19.dp))
+                                        }
+                                        Spacer(Modifier.width(11.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(place.name, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                            Text(String.format(Locale.US, "%.6f, %.6f", place.latitude, place.longitude), color = Muted, fontSize = 10.sp)
+                                        }
+                                        TextButton(onClick = {
+                                            lat = String.format(Locale.US, "%.6f", place.latitude)
+                                            lon = String.format(Locale.US, "%.6f", place.longitude)
+                                            PlaceStore.saveLast(context, place.latitude, place.longitude)
+                                            map?.evaluateJavascript("setPoint(${place.latitude},${place.longitude})", null)
+                                            tab = 0
+                                        }) { Text("OPEN", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                                        IconButton(onClick = { places = PlaceStore.delete(context, place.id) }) {
+                                            Icon(Icons.Default.DeleteOutline, null, tint = Muted)
+                                        }
                                     }
-                                    TextButton(onClick = { map?.evaluateJavascript("setPoint($lat,$lon)", null); tab = 0 }) { Text("VIEW") }
                                 }
-                            } else {
-                                Text("No saved places yet.", color = Ink, fontWeight = FontWeight.SemiBold)
-                                Text("Select a point on the map and save it for quick access.", color = Secondary, fontSize = 12.sp)
                             }
                         }
                     }
                 } else {
-                    Surface(color = Paper, shape = RoundedCornerShape(24.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Hairline)) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("LIVE MAP", color = Ink, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.4.sp)
-                                    Text(mapStatus, color = Secondary, fontSize = 9.sp, letterSpacing = 1.sp)
-                                }
-                                Icon(Icons.Default.Public, null, tint = Accent, modifier = Modifier.size(19.dp))
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                OutlinedTextField(
-                                    value = query, onValueChange = { query = it }, modifier = Modifier.weight(1f),
-                                    placeholder = { Text("Search a city or address", fontSize = 12.sp) },
-                                    leadingIcon = { Icon(Icons.Default.Search, null, tint = Secondary) },
-                                    singleLine = true, shape = RoundedCornerShape(14.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Hairline, focusedBorderColor = Accent)
-                                )
-                                FilledIconButton(
-                                    onClick = { map?.evaluateJavascript("searchPlace(" + JSONObject.quote(query) + ")", null) },
-                                    modifier = Modifier.size(52.dp),
-                                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = Ink)
-                                ) { Icon(Icons.Default.Search, null, tint = Color.White) }
-                            }
-                            Box(Modifier.fillMaxWidth().height(330.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFFE8EDF4))) {
-                                PremiumMap(
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Explore the world", color = Ink, fontSize = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.6).sp)
+                        Text("Choose a point, save it, or start a mock location session.", color = Muted, fontSize = 11.sp)
+                    }
+                    Surface(color = Paper, shape = RoundedCornerShape(22.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Line)) {
+                        Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFFE8EDF4))) {
+                                LocationMap(
                                     onPoint = { a, b ->
                                         lat = String.format(Locale.US, "%.6f", a)
                                         lon = String.format(Locale.US, "%.6f", b)
-                                        mapStatus = "POINT SELECTED"
+                                        PlaceStore.saveLast(context, a, b)
                                     },
                                     onReady = { map = it }
                                 )
-                                Surface(Modifier.align(Alignment.TopEnd).padding(10.dp), color = Paper.copy(alpha = .96f), shape = CircleShape, shadowElevation = 3.dp) {
+                                Surface(Modifier.align(Alignment.TopEnd).padding(9.dp), color = Paper, shape = CircleShape) {
                                     IconButton(onClick = { map?.evaluateJavascript("map.setView([30.0444,31.2357],12)", null) }) {
                                         Icon(Icons.Default.CenterFocusStrong, null, tint = Ink)
                                     }
                                 }
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Info, null, tint = Secondary, modifier = Modifier.size(13.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text("Map data © OpenStreetMap contributors", color = Secondary, fontSize = 9.sp)
-                                Spacer(Modifier.weight(1f))
-                                Text("LIVE", color = Green, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                            }
+                            Text("MAP DATA © OPENSTREETMAP", color = Muted, fontSize = 8.sp, letterSpacing = 1.sp)
                         }
                     }
-
-                    Surface(color = Paper, shape = RoundedCornerShape(24.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Hairline)) {
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                    Surface(color = Paper, shape = RoundedCornerShape(22.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Line)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("SELECTED COORDINATES", color = Ink, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.2.sp)
-                                    Text("Tap the map or enter a point manually", color = Secondary, fontSize = 10.sp)
+                                    Text("SELECTED COORDINATES", color = Ink, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                                    Text("Tap the map or edit the values.", color = Muted, fontSize = 10.sp)
                                 }
-                                Icon(Icons.Default.MyLocation, null, tint = Accent)
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                CoordinateInput("LATITUDE", lat, { lat = it }, Modifier.weight(1f))
-                                CoordinateInput("LONGITUDE", lon, { lon = it }, Modifier.weight(1f))
+                                Icon(Icons.Default.MyLocation, null, tint = Blue)
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                CoordinateField("LATITUDE", lat, { lat = it }, Modifier.weight(1f))
+                                CoordinateField("LONGITUDE", lon, { lon = it }, Modifier.weight(1f))
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
                                 OutlinedButton(
-                                    onClick = { map?.evaluateJavascript("setPoint(Number(" + JSONObject.quote(lat) + "),Number(" + JSONObject.quote(lon) + "))", null) },
+                                    onClick = { map?.evaluateJavascript("setPoint(Number(${JSONObject.quote(lat)}),Number(${JSONObject.quote(lon)}))", null) },
                                     modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(13.dp)
+                                ) { Icon(Icons.Default.Place, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(5.dp)); Text("Show on map", fontSize = 11.sp) }
+
+                                FilledTonalButton(
+                                    onClick = { placeName = "Location ${places.size + 1}"; showSave = true },
+                                    modifier = Modifier.height(48.dp), shape = RoundedCornerShape(13.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = SoftBlue, contentColor = Blue)
                                 ) {
-                                    Icon(Icons.Default.Place, null, modifier = Modifier.size(17.dp))
+                                    Icon(Icons.Default.Layers, null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Show on map", fontSize = 11.sp)
-                                }
-                                FilledTonalIconButton(onClick = { saved = true }, modifier = Modifier.size(48.dp), shape = RoundedCornerShape(13.dp)) {
-                                    Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, null)
+                                    Text("LOCATION STACK", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = .3.sp)
                                 }
                             }
                         }
                     }
-
-                    Surface(color = Paper, shape = RoundedCornerShape(24.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Hairline)) {
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                    Surface(color = Paper, shape = RoundedCornerShape(22.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Line)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("ROUTE PREVIEW", color = Ink, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.2.sp)
-                                    Text("Visualize a route within ASH GPS", color = Secondary, fontSize = 10.sp)
+                                    Text("MOCK LOCATION", color = Ink, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                                    Text("Android developer option required.", color = Muted, fontSize = 10.sp)
                                 }
-                                Switch(checked = routeMode, onCheckedChange = { routeMode = it })
-                            }
-                            if (routeMode || tab == 1) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Preview speed", color = Secondary, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                                    Text("${speed.toInt()} km/h", color = Accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                }
-                                Slider(value = speed, onValueChange = { speed = it }, valueRange = 1f..60f)
+                                Icon(Icons.Default.GpsFixed, null, tint = Blue)
                             }
                             Button(
-                                onClick = { preview = !preview },
-                                modifier = Modifier.fillMaxWidth().height(50.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = if (preview) Color(0xFFE9EDF4) else Ink, contentColor = if (preview) Ink else Color.White)
+                                onClick = {
+                                    mockAllowed = isMockLocationSelected(context)
+                                    if (!mockAllowed) showSetup = true
+                                    else if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                                        permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                                    } else startSession()
+                                },
+                                modifier = Modifier.fillMaxWidth().height(49.dp), shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = if (mockActive) Color(0xFF273246) else Ink)
                             ) {
-                                Icon(if (preview) Icons.Default.Stop else Icons.Default.PlayArrow, null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(if (preview) "STOP PREVIEW" else "START LOCAL PREVIEW", fontWeight = FontWeight.Bold, letterSpacing = .5.sp)
+                                Icon(if (mockActive) Icons.Default.Refresh else Icons.Default.PlayArrow, null)
+                                Spacer(Modifier.width(7.dp))
+                                Text(if (mockActive) "UPDATE MOCK LOCATION" else "START MOCK LOCATION", fontWeight = FontWeight.Bold, letterSpacing = .4.sp)
                             }
-                            Text("In-app QA simulation only. This does not modify the device location or other apps.", color = Secondary, fontSize = 10.sp)
+                            Text("A persistent foreground session publishes the selected point through Android's mock-location provider. Use it for app testing and development.", color = Muted, fontSize = 9.sp)
                         }
                     }
                 }
 
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.VerifiedUser, null, tint = Secondary, modifier = Modifier.size(13.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("ASH GPS  •  AD-FREE  •  © أشـــــــروف", color = Secondary, fontSize = 9.sp, letterSpacing = .5.sp)
+                Spacer(Modifier.height(3.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    Text("ASH GPS  •  LOCATION STUDIO  •  © أشـــــــروف", color = Muted, fontSize = 8.sp, letterSpacing = .5.sp)
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(5.dp))
             }
+        }
+
+        if (showSave) {
+            AlertDialog(
+                onDismissRequest = { showSave = false },
+                title = { Text("Add to Location Stack", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(value = placeName, onValueChange = { placeName = it }, label = { Text("Location name") }, singleLine = true)
+                        Text("$lat, $lon", color = Muted, fontSize = 11.sp)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val a = lat.toDoubleOrNull(); val b = lon.toDoubleOrNull()
+                        if (a != null && b != null && a in -90.0..90.0 && b in -180.0..180.0) {
+                            places = PlaceStore.add(context, placeName, a, b)
+                            showSave = false
+                        }
+                    }) { Text("SAVE LOCATION") }
+                },
+                dismissButton = { TextButton(onClick = { showSave = false }) { Text("CANCEL") } }
+            )
+        }
+
+        if (showSetup) {
+            AlertDialog(
+                onDismissRequest = { showSetup = false },
+                title = { Text("Enable ASH GPS") },
+                text = { Text("Open Developer options, find “Select mock location app”, and choose ASH GPS. Android requires this one-time system approval before mock locations can be published.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showSetup = false
+                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }) { Text("OPEN DEVELOPER OPTIONS") }
+                },
+                dismissButton = { TextButton(onClick = { showSetup = false }) { Text("LATER") } }
+            )
         }
     }
 }
 
+private fun isMockLocationSelected(context: Context): Boolean {
+    return try {
+        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        appOps.checkOpNoThrow(AppOpsManager.OPSTR_MOCK_LOCATION, Process.myUid(), context.packageName) == AppOpsManager.MODE_ALLOWED
+    } catch (_: Exception) { false }
+}
+
 @Composable
-private fun CoordinateInput(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, color = Secondary, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+private fun CoordinateField(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(label, color = Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         OutlinedTextField(
             value = value, onValueChange = onChange, modifier = Modifier.fillMaxWidth(), singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            shape = RoundedCornerShape(13.dp),
-            colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Hairline, focusedBorderColor = Accent)
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Blue)
         )
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
+@Suppress("SetJavaScriptEnabled")
 @Composable
-private fun PremiumMap(onPoint: (Double, Double) -> Unit, onReady: (WebView) -> Unit) {
+private fun LocationMap(onPoint: (Double, Double) -> Unit, onReady: (WebView) -> Unit) {
     val html = """
 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<style>
-html,body,#map{height:100%;width:100%;margin:0;background:#edf1f6}
-.leaflet-container{font-family:Arial,sans-serif}
-.leaflet-control-attribution{font-size:8px!important;background:rgba(255,255,255,.8)!important}
-.leaflet-control-zoom a{border:0!important;color:#172033!important}
-.leaflet-bar{border:0!important;border-radius:12px!important;overflow:hidden;box-shadow:0 2px 12px #17203322!important}
-</style></head><body><div id="map"></div>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>
+<style>html,body,#map{height:100%;width:100%;margin:0;background:#edf1f6}.leaflet-container{font-family:Arial,sans-serif}.leaflet-control-attribution{font-size:8px!important}.leaflet-bar{border:0!important;border-radius:11px!important;overflow:hidden}</style>
+</head><body><div id="map"></div><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>
 const map=L.map('map',{zoomControl:true,preferCanvas:true}).setView([30.0444,31.2357],12);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
 const pin=L.divIcon({className:'ash-pin',html:'<div style="width:22px;height:22px;background:#315efb;border:4px solid white;border-radius:50%;box-shadow:0 2px 12px #17203366"></div>',iconSize:[22,22],iconAnchor:[11,11]});
 let marker=L.marker([30.0444,31.2357],{icon:pin}).addTo(map);
 function setPoint(a,b){if(!Number.isFinite(a)||!Number.isFinite(b)||a < -90||a>90||b < -180||b>180)return;marker.setLatLng([a,b]);map.setView([a,b],15);if(window.AndroidBridge)AndroidBridge.pointSelected(a,b);}
 map.on('click',e=>setPoint(e.latlng.lat,e.latlng.lng));
-function searchPlace(q){if(!q||!q.trim())return;fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(q),{headers:{'Accept-Language':'en'}}).then(r=>r.json()).then(rows=>{if(rows&&rows.length)setPoint(Number(rows[0].lat),Number(rows[0].lon));}).catch(()=>{});}
 </script></body></html>
 """.trimIndent()
     AndroidView(
         modifier = Modifier.fillMaxSize(),
-        factory = { context ->
-            WebView(context).apply {
+        factory = { ctx ->
+            WebView(ctx).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
-                settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
                 webChromeClient = WebChromeClient()
                 webViewClient = WebViewClient()
                 addJavascriptInterface(object {
-                    @JavascriptInterface fun pointSelected(a: Double, b: Double) {
-                        post { onPoint(a, b) }
-                    }
+                    @JavascriptInterface fun pointSelected(a: Double, b: Double) { post { onPoint(a, b) } }
                 }, "AndroidBridge")
                 loadDataWithBaseURL("https://localhost/", html, "text/html", "UTF-8", null)
                 onReady(this)
