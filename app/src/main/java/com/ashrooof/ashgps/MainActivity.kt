@@ -108,11 +108,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (waitingForMockSelection && isMockLocationSelected()) {
-            waitingForMockSelection = false
-            val coords = pendingStart
-            pendingStart = null
-            if (coords != null) startMockSession(coords.first, coords.second)
+        if (waitingForMockSelection) {
+            if (isMockLocationSelected()) {
+                waitingForMockSelection = false
+                val coords = pendingStart
+                pendingStart = null
+                if (coords != null) startMockSession(coords.first, coords.second)
+            }
+            // Keep the setup instruction visible until the user selects ASH GPS.
             return
         }
         // Refresh the visible state when returning from system settings or the notification shade.
