@@ -46,6 +46,8 @@ class MockLocationService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_WANTED, false).apply()
+            saveState(false, "STOPPED", "Mock location is inactive")
+            broadcastStatus("STOPPED", "Mock location is inactive")
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -245,7 +247,7 @@ class MockLocationService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun format(value: Double) = String.format(java.util.Locale.US, "%.6f", value)
-    private fun validCoordinates(lat: Double, lon: Double) = lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0
+    private fun validCoordinates(lat: Double, lon: Double) = LocationCoordinates.isValid(lat, lon)
 
     companion object {
         const val ACTION_STOP = "com.ashrooof.ashgps.STOP_MOCK"
