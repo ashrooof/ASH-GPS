@@ -20,6 +20,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Run release lint and unit tests
+        run: gradle --no-daemon :app:lintRelease :app:testDebugUnitTest
       - name: Validate release signing secrets
         env:
           KEYSTORE_BASE64: ${{ secrets.ASHGPS_KEYSTORE_BASE64 }}
@@ -40,8 +42,6 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ashgps-release.jks"
           test -s "$RUNNER_TEMP/ashgps-release.jks"
           chmod 600 "$RUNNER_TEMP/ashgps-release.jks"
-      - name: Run release lint and unit tests
-        run: gradle --no-daemon :app:lintRelease :app:testDebugUnitTest
       - name: Build signed and obfuscated release APK
         env:
           ASHGPS_KEYSTORE_PATH: ${{ runner.temp }}/ashgps-release.jks
