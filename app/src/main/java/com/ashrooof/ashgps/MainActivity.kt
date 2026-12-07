@@ -68,14 +68,26 @@ class MainActivity : ComponentActivity() {
                     view?.evaluateJavascript("document.querySelector('#ic2 .v').textContent='0.7.0';document.querySelectorAll('.soc').forEach(function(e){e.style.top='1644px'})", null)
                     val last = PlaceStore.last(this@MainActivity)
                     val prefs = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE)
-                    val active = prefs.getBoolean(MockLocationService.KEY_ACTIVE, false)
-                    val state = if (active) prefs.getString(MockLocationService.KEY_STATUS, "CONNECTED") ?: "CONNECTED" else "STOPPED"
-                    val detail = prefs.getString(MockLocationService.KEY_DETAIL, if (active) "Mock location is active" else "Mock location is inactive") ?: ""
-                    notifyStatus(state, detail, last?.first ?: Double.NaN, last?.second ?: Double.NaN)
                     val wanted = prefs.getBoolean(MockLocationService.KEY_WANTED, false)
                     val lastPublish = prefs.getLong(MockLocationService.KEY_LAST_PUBLISH, 0L)
-                    if (wanted && System.currentTimeMillis() - lastPublish > SERVICE_STALE_MS && isMockLocationSelected()) {
-                        if (last != null) startMockSession(last.first, last.second)
+                    val stale = System.currentTimeMillis() - lastPublish > SERVICE_STALE_MS
+                    val mockSelected = isMockLocationSelected()
+                    val active = prefs.getBoolean(MockLocationService.KEY_ACTIVE, false) && !stale && mockSelected
+                    val state = when {
+                        active -> "CONNECTED"
+                        wanted && !mockSelected -> "SETUP REQUIRED"
+                        wanted -> "RECONNECTING"
+                        else -> "STOPPED"
+                    }
+                    val detail = when {
+                        active -> "Mock location is active"
+                        wanted && !mockSelected -> "Select ASH GPS in Developer options"
+                        wanted -> "Restoring the mock location session…"
+                        else -> "Mock location is inactive"
+                    }
+                    notifyStatus(state, detail, last?.first ?: Double.NaN, last?.second ?: Double.NaN)
+                    if (wanted && stale && mockSelected && last != null) {
+                        startMockSession(last.first, last.second)
                     }
                 }
 
@@ -124,16 +136,26 @@ class MainActivity : ComponentActivity() {
             val wanted = prefs.getBoolean(MockLocationService.KEY_WANTED, false)
             val lastPublish = prefs.getLong(MockLocationService.KEY_LAST_PUBLISH, 0L)
             val stale = System.currentTimeMillis() - lastPublish > SERVICE_STALE_MS
-            val active = prefs.getBoolean(MockLocationService.KEY_ACTIVE, false) && !stale
-            val state = if (active) "CONNECTED" else if (wanted) "RECONNECTING" else "STOPPED"
-            val detail = if (active) "Mock location is active"
-                else if (wanted) "Restoring the mock location session…"
-                else "Mock location is inactive"
+            val mockSelected = isMockLocationSelected()
+            val active = prefs.getBoolean(MockLocationService.KEY_ACTIVE, false) && !stale && mockSelected
             val coords = PlaceStore.last(this)
+            val state = when {
+                active -> "CONNECTED"
+                wanted && !mockSelected -> "SETUP REQUIRED"
+                wanted -> "RECONNECTING"
+                else -> "STOPPED"
+            }
+            val detail = when {
+                active -> "Mock location is active"
+                wanted && !mockSelected -> "Select ASH GPS in Developer options"
+                wanted && coords == null -> "Enter coordinates before restoring the session"
+                wanted -> "Restoring the mock location session…"
+                else -> "Mock location is inactive"
+            }
             notifyStatus(state, detail, coords?.first ?: Double.NaN, coords?.second ?: Double.NaN)
 
             // Recover a session if Android/OEM stopped the foreground service while ASH GPS was away.
-            if (wanted && stale && isMockLocationSelected() && coords != null) {
+            if (wanted && stale && mockSelected && coords != null) {
                 startMockSession(coords.first, coords.second)
             }
         }
