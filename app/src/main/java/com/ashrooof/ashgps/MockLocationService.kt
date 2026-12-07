@@ -20,8 +20,8 @@ import android.util.Log
 class MockLocationService : Service() {
     private lateinit var locationManager: LocationManager
     private val handler = Handler(Looper.getMainLooper())
-    private var latitude = DEFAULT_LAT
-    private var longitude = DEFAULT_LON
+    private var latitude = Double.NaN
+    private var longitude = Double.NaN
     private var lastNotificationText: String? = null
     private var lastBroadcastStatus: String? = null
     private var lastBroadcastDetail: String? = null
@@ -50,8 +50,15 @@ class MockLocationService : Service() {
         val saved = getSharedPreferences(PREFS, MODE_PRIVATE)
         val incomingLat = intent?.getDoubleExtra(EXTRA_LAT, Double.NaN) ?: Double.NaN
         val incomingLon = intent?.getDoubleExtra(EXTRA_LON, Double.NaN) ?: Double.NaN
-        latitude = if (incomingLat.isFinite() && incomingLat in -90.0..90.0) incomingLat else saved.getFloat(KEY_LAT, DEFAULT_LAT.toFloat()).toDouble()
-        longitude = if (incomingLon.isFinite() && incomingLon in -180.0..180.0) incomingLon else saved.getFloat(KEY_LON, DEFAULT_LON.toFloat()).toDouble()
+        val storedLat = saved.getFloat(KEY_LAT, Float.NaN).toDouble()
+        val storedLon = saved.getFloat(KEY_LON, Float.NaN).toDouble()
+        latitude = if (incomingLat.isFinite() && incomingLat in -90.0..90.0) incomingLat else storedLat
+        longitude = if (incomingLon.isFinite() && incomingLon in -180.0..180.0) incomingLon else storedLon
+        if (!validCoordinates(latitude, longitude)) {
+            saveState(false, "COORDINATES REQUIRED", "Enter coordinates before starting ASH GPS")
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         saved.edit().putFloat(KEY_LAT, latitude.toFloat()).putFloat(KEY_LON, longitude.toFloat()).apply()
 
         val notification = buildNotification("Preparing mock location…")
@@ -184,6 +191,7 @@ class MockLocationService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun format(value: Double) = String.format(java.util.Locale.US, "%.5f", value)
+    private fun validCoordinates(lat: Double, lon: Double) = lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0
 
     companion object {
         const val ACTION_STOP = "com.ashrooof.ashgps.STOP_MOCK"
@@ -202,7 +210,5 @@ class MockLocationService : Service() {
         private const val CHANNEL_ID = "ash_gps_location"
         private const val NOTIFICATION_ID = 4107
         private const val UPDATE_INTERVAL_MS = 2000L
-        private const val DEFAULT_LAT = 30.0444
-        private const val DEFAULT_LON = 31.2357
     }
 }
