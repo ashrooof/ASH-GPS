@@ -5,7 +5,7 @@
 ASH GPS is an Android mock-location controller for location testing and app QA.
 
 ## Current release
-- Version: 0.7.1
+- Version: 0.8.0
 - Manual latitude/longitude entry with range validation.
 - Saved locations (Location Stack) stored locally on the device.
 - Foreground location service with an ongoing notification and explicit Stop action.
