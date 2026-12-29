@@ -46,12 +46,12 @@ class MainActivity : ComponentActivity() {
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = android.graphics.Color.rgb(10, 47, 168)
-        window.navigationBarColor = android.graphics.Color.rgb(10, 47, 168)
+        window.statusBarColor = android.graphics.Color.rgb(5, 11, 28)
+        window.navigationBarColor = android.graphics.Color.rgb(5, 11, 28)
         window.decorView.systemUiVisibility = 0
 
         webView = WebView(this).apply {
-            setBackgroundColor(android.graphics.Color.rgb(10, 47, 168))
+            setBackgroundColor(android.graphics.Color.rgb(5, 11, 28))
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = true
@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     pageReady = true
-                    view?.evaluateJavascript("document.querySelector('#ic2 .v').textContent='0.7.0';document.querySelectorAll('.soc').forEach(function(e){e.style.top='1644px'})", null)
+                    view?.evaluateJavascript("document.querySelector('#ic2 .v').textContent='0.7.1';document.querySelectorAll('.soc').forEach(function(e){e.style.top='1644px'})", null)
                     val last = PlaceStore.last(this@MainActivity)
                     val prefs = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE)
                     val wanted = prefs.getBoolean(MockLocationService.KEY_WANTED, false)
