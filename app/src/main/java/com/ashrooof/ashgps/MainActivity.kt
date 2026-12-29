@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     pageReady = true
-                    view?.evaluateJavascript("document.querySelector('#ic2 .v').textContent='0.8.0'", null)
+                    view?.evaluateJavascript("document.querySelector('#ic2 .v').textContent='0.9.0'", null)
                     val last = PlaceStore.last(this@MainActivity)
                     val prefs = getSharedPreferences(MockLocationService.PREFS, MODE_PRIVATE)
                     val wanted = prefs.getBoolean(MockLocationService.KEY_WANTED, false)
